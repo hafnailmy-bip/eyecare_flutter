@@ -386,46 +386,50 @@ class _LoginPageState extends State<LoginPage> {
           ),
           const SizedBox(height: 12),
 
-          // INGAT SAYA DAN LUPA PASSWORD
-          Row(
-            children: [
-              Flexible(
-                child: CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  visualDensity: VisualDensity.compact,
-                  controlAffinity:
-                      ListTileControlAffinity.leading,
-                  title: const Text(
-                    'Ingat saya',
-                    style: TextStyle(fontSize: 13),
-                  ),
-                  value: _rememberMe,
-                  activeColor: primaryGreen,
-                  onChanged: (value) {
-                    setState(() {
-                      _rememberMe = value ?? false;
-                    });
-                  },
-                ),
-              ),
-              TextButton(
-                onPressed: () {
-                  _showMessage(
-                    'Halaman Lupa Password akan dibuat berikutnya.',
-                  );
-                },
-                child: const Text(
-                  'Lupa Password?',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: primaryGreen,
-                  ),
-                ),
-              ),
-            ],
+          
+// INGAT SAYA DAN LUPA PASSWORD
+Row(
+  children: [
+    Expanded(
+      child: Row(
+        children: [
+          Checkbox(
+            value: _rememberMe,
+            activeColor: primaryGreen,
+            visualDensity: VisualDensity.compact,
+            onChanged: (value) {
+              setState(() {
+                _rememberMe = value ?? false;
+              });
+            },
           ),
-          const SizedBox(height: 10),
+          const Flexible(
+            child: Text(
+              'Ingat saya',
+              style: TextStyle(fontSize: 13),
+            ),
+          ),
+        ],
+      ),
+    ),
+    TextButton(
+      onPressed: () {
+        _showMessage(
+          'Halaman Lupa Password akan dibuat berikutnya.',
+        );
+      },
+      child: const Text(
+        'Lupa Password?',
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: primaryGreen,
+        ),
+      ),
+    ),
+  ],
+),
+
 
           // TOMBOL MASUK
           SizedBox(

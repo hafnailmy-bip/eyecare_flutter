@@ -1,5 +1,6 @@
 
 import 'package:material_ui/material_ui.dart';
+import '../../services/notification_service.dart';
 
 class ReminderPage extends StatefulWidget {
   const ReminderPage({super.key});
@@ -9,43 +10,136 @@ class ReminderPage extends StatefulWidget {
 }
 
 class _ReminderPageState extends State<ReminderPage> {
-    static const Color primaryGreen = Color(0xFF4F8B65);
-    static const Color darkGreen = Color(0xFF263B30);
+  static const Color primaryGreen = Color(0xFF4F8B65);
+  static const Color darkGreen = Color(0xFF263B30);
 
   bool reminderEnabled = true;
+  bool isInitializing = true;
   int reminderInterval = 20;
+
+  final NotificationService _notificationService =
+      NotificationService.instance;
+
+  @override
+  void initState() {
+    super.initState();
+    _initializeReminder();
+  }
+
+  Future<void> _initializeReminder() async {
+    try {
+      await _notificationService.initialize();
+
+      if (reminderEnabled) {
+        await _notificationService.scheduleReminder(reminderInterval);
+      }
+    } catch (e) {
+      _showMessage('Gagal mengaktifkan notifikasi: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          isInitializing = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _toggleReminder(bool value) async {
+    if (isInitializing) return;
+
+    setState(() {
+      reminderEnabled = value;
+    });
+
+    try {
+      if (value) {
+        await _notificationService.scheduleReminder(reminderInterval);
+        _showMessage(
+          'Pengingat aktif setiap $reminderInterval menit.',
+        );
+      } else {
+        await _notificationService.cancelReminder();
+        _showMessage('Pengingat berhasil dinonaktifkan.');
+      }
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        reminderEnabled = !value;
+      });
+
+      _showMessage('Gagal mengatur pengingat: $e');
+    }
+  }
+
+  Future<void> _changeInterval(int value) async {
+    final previousInterval = reminderInterval;
+
+    setState(() {
+      reminderInterval = value;
+    });
+
+    if (!reminderEnabled) return;
+
+    try {
+      await _notificationService.scheduleReminder(value);
+      _showMessage('Interval pengingat diubah menjadi $value menit.');
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        reminderInterval = previousInterval;
+      });
+
+      _showMessage('Gagal mengubah interval: $e');
+    }
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Smart Eye Reminder',
-          style: TextStyle(
-            fontSize: 26,
-            fontWeight: FontWeight.bold,
-            color: darkGreen,
+    return SingleChildScrollView(
+      padding: const EdgeInsets.only(bottom: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Smart Eye Reminder',
+            style: TextStyle(
+              fontSize: 26,
+              fontWeight: FontWeight.bold,
+              color: darkGreen,
+            ),
           ),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          'Jaga kesehatan mata dengan pengingat istirahat secara teratur.',
-          style: TextStyle(color: Colors.grey, fontSize: 14),
-        ),
-        const SizedBox(height: 25),
+          const SizedBox(height: 8),
+          const Text(
+            'Jaga kesehatan mata dengan pengingat istirahat secara teratur.',
+            style: TextStyle(color: Colors.grey, fontSize: 14),
+          ),
+          const SizedBox(height: 25),
 
-        _buildReminderStatus(),
-        const SizedBox(height: 20),
+          _buildReminderStatus(),
+          const SizedBox(height: 20),
 
-        _buildIntervalSettings(),
-        const SizedBox(height: 20),
+          _buildIntervalSettings(),
+          const SizedBox(height: 20),
 
-        _buildTwentyTwentyTwenty(),
-        const SizedBox(height: 20),
+          _buildTwentyTwentyTwenty(),
+          const SizedBox(height: 20),
 
-        _buildNextReminder(),
-      ],
+          _buildNextReminder(),
+        ],
+      ),
     );
   }
 
@@ -85,9 +179,11 @@ class _ReminderPageState extends State<ReminderPage> {
                 ),
                 const SizedBox(height: 5),
                 Text(
-                  reminderEnabled
-                      ? 'Pengingat sedang aktif'
-                      : 'Pengingat sedang nonaktif',
+                  isInitializing
+                      ? 'Menyiapkan pengingat...'
+                      : reminderEnabled
+                          ? 'Pengingat sedang aktif'
+                          : 'Pengingat sedang nonaktif',
                   style: const TextStyle(
                     color: Colors.grey,
                     fontSize: 13,
@@ -99,11 +195,7 @@ class _ReminderPageState extends State<ReminderPage> {
           Switch(
             value: reminderEnabled,
             activeThumbColor: primaryGreen,
-            onChanged: (value) {
-              setState(() {
-                reminderEnabled = value;
-              });
-            },
+            onChanged: isInitializing ? null : _toggleReminder,
           ),
         ],
       ),
@@ -154,12 +246,10 @@ class _ReminderPageState extends State<ReminderPage> {
               DropdownMenuItem(value: 45, child: Text('45 menit')),
               DropdownMenuItem(value: 60, child: Text('60 menit')),
             ],
-            onChanged: reminderEnabled
+            onChanged: reminderEnabled && !isInitializing
                 ? (value) {
                     if (value != null) {
-                      setState(() {
-                        reminderInterval = value;
-                      });
+                      _changeInterval(value);
                     }
                   }
                 : null,
@@ -312,16 +402,18 @@ class _ReminderPageState extends State<ReminderPage> {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  reminderEnabled
-                      ? 'Pengingat setiap $reminderInterval menit'
-                      : 'Aktifkan pengingat untuk mendapatkan notifikasi.',
+                  isInitializing
+                      ? 'Menyiapkan jadwal pengingat...'
+                      : reminderEnabled
+                          ? 'Pengingat setiap $reminderInterval menit'
+                          : 'Aktifkan pengingat untuk mendapatkan notifikasi.',
                   style: const TextStyle(
                     color: Colors.grey,
                     fontSize: 13,
                   ),
                 ),
               ),
-              if (reminderEnabled)
+              if (reminderEnabled && !isInitializing)
                 const Icon(
                   Icons.check_circle,
                   color: primaryGreen,

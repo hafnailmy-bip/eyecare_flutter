@@ -1,5 +1,8 @@
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import '../../services/api_service.dart';
 
 class NotificationPage extends StatefulWidget {
   const NotificationPage({super.key});
@@ -14,117 +17,282 @@ class _NotificationPageState extends State<NotificationPage> {
   static const Color backgroundGreen = Color(0xFFF4F8F3);
   static const Color secondaryText = Color(0xFF78877D);
 
+  final FlutterSecureStorage _storage =
+      const FlutterSecureStorage();
+
   String selectedFilter = 'Semua';
+  String? _token;
 
-  final List<Map<String, dynamic>> notifications = [
-    {
-      'title': 'Waktunya Istirahat Mata!',
-      'message':
-          'Anda sudah menggunakan perangkat selama 20 menit. Alihkan pandangan ke objek sejauh 6 meter selama 20 detik.',
-      'time': 'Baru saja',
-      'icon': Icons.visibility_outlined,
-      'color': Color(0xFF4F8B68),
-      'read': false,
-      'category': 'Pengingat',
-    },
-    {
-      'title': 'Pengingat Istirahat',
-      'message':
-          'Jangan lupa beristirahat sejenak untuk menjaga kesehatan mata Anda.',
-      'time': '10 menit lalu',
-      'icon': Icons.alarm_outlined,
-      'color': Color(0xFFE5A64B),
-      'read': false,
-      'category': 'Pengingat',
-    },
-    {
-      'title': 'Target Screen Time Tercapai',
-      'message':
-          'Anda telah mencapai target penggunaan layar harian. Pertahankan kebiasaan baik ini!',
-      'time': '1 jam lalu',
-      'icon': Icons.check_circle_outline,
-      'color': Color(0xFF4F8B68),
-      'read': true,
-      'category': 'Aktivitas',
-    },
-    {
-      'title': 'Tips Kesehatan Mata',
-      'message':
-          'Ingat aturan 20-20-20 untuk membantu mengurangi kelelahan mata.',
-      'time': 'Kemarin',
-      'icon': Icons.lightbulb_outline,
-      'color': Color(0xFFE5A64B),
-      'read': true,
-      'category': 'Informasi',
-    },
-    {
-      'title': 'Laporan Penggunaan Harian',
-      'message':
-          'Lihat ringkasan waktu penggunaan perangkat Anda hari ini.',
-      'time': 'Kemarin',
-      'icon': Icons.bar_chart_outlined,
-      'color': Color(0xFF6D91B5),
-      'read': true,
-      'category': 'Aktivitas',
-    },
-    {
-      'title': 'Jangan Lupa Berkedip!',
-      'message':
-          'Saat melihat layar, usahakan berkedip secara teratur agar mata tidak mudah kering.',
-      'time': '2 hari lalu',
-      'icon': Icons.remove_red_eye_outlined,
-      'color': Color(0xFF6D91B5),
-      'read': true,
-      'category': 'Informasi',
-    },
-  ];
+  bool _isLoading = true;
+  bool _isProcessing = false;
+  String? _errorMessage;
 
-  int get unreadCount {
-    return notifications.where((item) => item['read'] == false).length;
+  List<Map<String, dynamic>> notifications = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadNotifications();
   }
 
+  // MENGAMBIL TOKEN DAN NOTIFIKASI DARI LARAVEL
+  Future<void> _loadNotifications() async {
+    setState(() {
+      _isLoading = true;
+      _errorMessage = null;
+    });
+
+    try {
+      _token = await _storage.read(key: 'auth_token');
+
+      if (_token == null || _token!.isEmpty) {
+        throw Exception('Token login tidak ditemukan. Silakan login kembali.');
+      }
+
+      final response = await ApiService.get(
+        'notifications',
+        token: _token,
+      );
+
+      if (response is! Map || response['data'] is! List) {
+        throw Exception('Format data notifikasi dari server tidak sesuai.');
+      }
+
+      final List<dynamic> result = response['data'];
+
+      if (!mounted) return;
+
+      setState(() {
+        notifications = result
+            .whereType<Map>()
+            .map((item) => Map<String, dynamic>.from(item))
+            .toList();
+        _isLoading = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+
+      setState(() {
+        _isLoading = false;
+        _errorMessage = error.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+
+  // JUMLAH NOTIFIKASI BELUM DIBACA
+  int get unreadCount {
+    return notifications.where((item) => !_isRead(item)).length;
+  }
+
+  bool _isRead(Map<String, dynamic> item) {
+    final value = item['is_read'];
+
+    return value == true || value == 1 || value == '1';
+  }
+
+  // FILTER NOTIFIKASI
   List<Map<String, dynamic>> get filteredNotifications {
     if (selectedFilter == 'Belum Dibaca') {
-      return notifications.where((item) => item['read'] == false).toList();
+      return notifications.where((item) => !_isRead(item)).toList();
     }
 
     if (selectedFilter == 'Sudah Dibaca') {
-      return notifications.where((item) => item['read'] == true).toList();
+      return notifications.where((item) => _isRead(item)).toList();
     }
 
     return notifications;
   }
 
-  void markAllAsRead() {
+  // FORMAT WAKTU NOTIFIKASI
+  String _formatTime(dynamic value) {
+    if (value == null) return '-';
+
+    final date = DateTime.tryParse(value.toString())?.toLocal();
+
+    if (date == null) return '-';
+
+    final difference = DateTime.now().difference(date);
+
+    if (difference.isNegative || difference.inSeconds < 60) {
+      return 'Baru saja';
+    }
+
+    if (difference.inMinutes < 60) {
+      return '${difference.inMinutes} menit lalu';
+    }
+
+    if (difference.inHours < 24) {
+      return '${difference.inHours} jam lalu';
+    }
+
+    if (difference.inDays == 1) {
+      return 'Kemarin';
+    }
+
+    if (difference.inDays < 7) {
+      return '${difference.inDays} hari lalu';
+    }
+
+    return '${date.day.toString().padLeft(2, '0')}/'
+        '${date.month.toString().padLeft(2, '0')}/'
+        '${date.year}';
+  }
+
+  // MENENTUKAN IKON BERDASARKAN JUDUL
+  IconData _notificationIcon(String title) {
+    final text = title.toLowerCase();
+
+    if (text.contains('istirahat') || text.contains('pengingat')) {
+      return Icons.alarm_outlined;
+    }
+
+    if (text.contains('screen time') || text.contains('penggunaan')) {
+      return Icons.bar_chart_outlined;
+    }
+
+    if (text.contains('tips') || text.contains('informasi')) {
+      return Icons.lightbulb_outline;
+    }
+
+    if (text.contains('mata') || text.contains('berkedip')) {
+      return Icons.visibility_outlined;
+    }
+
+    return Icons.notifications_outlined;
+  }
+
+  Color _notificationColor(String title) {
+    final text = title.toLowerCase();
+
+    if (text.contains('istirahat') || text.contains('pengingat')) {
+      return const Color(0xFFE5A64B);
+    }
+
+    if (text.contains('screen time') || text.contains('penggunaan')) {
+      return const Color(0xFF6D91B5);
+    }
+
+    return primaryGreen;
+  }
+
+  String _notificationCategory(String title) {
+    final text = title.toLowerCase();
+
+    if (text.contains('istirahat') || text.contains('pengingat')) {
+      return 'Pengingat';
+    }
+
+    if (text.contains('screen time') || text.contains('penggunaan')) {
+      return 'Aktivitas';
+    }
+
+    if (text.contains('tips') || text.contains('informasi')) {
+      return 'Informasi';
+    }
+
+    return 'Notifikasi';
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  // MENANDAI SATU NOTIFIKASI SUDAH DIBACA
+  Future<void> markAsRead(Map<String, dynamic> item) async {
+    if (_isRead(item)) return;
+
+    final id = item['id'];
+
+    if (id == null) {
+      _showMessage('ID notifikasi tidak ditemukan.');
+      return;
+    }
+
+    try {
+      await ApiService.put(
+        'notifications/$id/read',
+        token: _token,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        item['is_read'] = true;
+      });
+    } catch (error) {
+      _showMessage(
+        error.toString().replaceFirst('Exception: ', ''),
+      );
+    }
+  }
+
+  // MENANDAI SEMUA NOTIFIKASI SUDAH DIBACA
+  Future<void> markAllAsRead() async {
+    if (unreadCount == 0 || _isProcessing) return;
+
     setState(() {
-      for (final item in notifications) {
-        item['read'] = true;
+      _isProcessing = true;
+    });
+
+    try {
+      await ApiService.put(
+        'notifications/read-all',
+        token: _token,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        for (final item in notifications) {
+          item['is_read'] = true;
+        }
+      });
+
+      _showMessage('Semua notifikasi berhasil ditandai dibaca.');
+    } catch (error) {
+      _showMessage(
+        error.toString().replaceFirst('Exception: ', ''),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isProcessing = false;
+        });
       }
-    });
-
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Semua notifikasi sudah ditandai dibaca.'),
-      ),
-    );
+    }
   }
 
-  void markAsRead(Map<String, dynamic> item) {
-    setState(() {
-      item['read'] = true;
-    });
-  }
+  // MENGHAPUS NOTIFIKASI
+  Future<void> deleteNotification(Map<String, dynamic> item) async {
+    final id = item['id'];
 
-  void deleteNotification(Map<String, dynamic> item) {
-    setState(() {
-      notifications.remove(item);
-    });
+    if (id == null) {
+      _showMessage('ID notifikasi tidak ditemukan.');
+      return;
+    }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Notifikasi berhasil dihapus.'),
-      ),
-    );
+    try {
+      await ApiService.delete(
+        'notifications/$id',
+        token: _token,
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        notifications.remove(item);
+      });
+
+      _showMessage('Notifikasi berhasil dihapus.');
+    } catch (error) {
+      _showMessage(
+        error.toString().replaceFirst('Exception: ', ''),
+      );
+    }
   }
 
   @override
@@ -134,61 +302,81 @@ class _NotificationPageState extends State<NotificationPage> {
     return Scaffold(
       backgroundColor: backgroundGreen,
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 850),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _buildHeader(),
-                  const SizedBox(height: 8),
-                  Text(
-                    unreadCount == 0
-                        ? 'Semua notifikasi sudah dibaca.'
-                        : 'Anda memiliki $unreadCount notifikasi belum dibaca.',
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: secondaryText,
+        child: RefreshIndicator(
+          color: primaryGreen,
+          onRefresh: _loadNotifications,
+          child: SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(20),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 850),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _buildHeader(),
+                    const SizedBox(height: 8),
+
+                    Text(
+                      'Anda memiliki $unreadCount notifikasi belum dibaca.',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: secondaryText,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 22),
-                  _buildWelcomeCard(),
-                  const SizedBox(height: 25),
-                  _buildFilter(),
-                  const SizedBox(height: 18),
-                  Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'Semua Notifikasi',
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.bold,
-                            color: darkGreen,
+
+                    const SizedBox(height: 22),
+                    _buildWelcomeCard(),
+                    const SizedBox(height: 25),
+                    _buildFilter(),
+                    const SizedBox(height: 18),
+
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text(
+                            'Semua Notifikasi',
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.bold,
+                              color: darkGreen,
+                            ),
                           ),
                         ),
-                      ),
-                      Text(
-                        '${displayedNotifications.length} notifikasi',
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: secondaryText,
+                        Text(
+                          '${displayedNotifications.length} notifikasi',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: secondaryText,
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 14),
-                  if (displayedNotifications.isEmpty)
-                    _buildEmptyState()
-                  else
-                    ...displayedNotifications.map(
-                      (item) => _buildNotificationCard(item),
+                      ],
                     ),
-                  const SizedBox(height: 25),
-                  _buildFooter(),
-                ],
+
+                    const SizedBox(height: 14),
+
+                    if (_isLoading)
+                      const Padding(
+                        padding: EdgeInsets.all(40),
+                        child: Center(
+                          child: CircularProgressIndicator(
+                            color: primaryGreen,
+                          ),
+                        ),
+                      )
+                    else if (_errorMessage != null)
+                      _buildErrorState()
+                    else if (displayedNotifications.isEmpty)
+                      _buildEmptyState()
+                    else
+                      ...displayedNotifications.map(
+                        (item) => _buildNotificationCard(item),
+                      ),
+
+                    const SizedBox(height: 25),
+                    _buildFooter(),
+                  ],
+                ),
               ),
             ),
           ),
@@ -212,7 +400,7 @@ class _NotificationPageState extends State<NotificationPage> {
         ),
         if (unreadCount > 0)
           TextButton(
-            onPressed: markAllAsRead,
+            onPressed: _isProcessing ? null : markAllAsRead,
             child: const Text(
               'Tandai semua dibaca',
               style: TextStyle(
@@ -332,8 +520,10 @@ class _NotificationPageState extends State<NotificationPage> {
   }
 
   Widget _buildNotificationCard(Map<String, dynamic> item) {
-    final bool isRead = item['read'] as bool;
-    final Color itemColor = item['color'] as Color;
+    final bool isRead = _isRead(item);
+    final String title = item['title']?.toString() ?? 'Notifikasi';
+    final String message = item['message']?.toString() ?? '-';
+    final Color itemColor = _notificationColor(title);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -355,7 +545,7 @@ class _NotificationPageState extends State<NotificationPage> {
           radius: 23,
           backgroundColor: itemColor.withValues(alpha: 0.13),
           child: Icon(
-            item['icon'] as IconData,
+            _notificationIcon(title),
             color: itemColor,
           ),
         ),
@@ -363,7 +553,7 @@ class _NotificationPageState extends State<NotificationPage> {
           children: [
             Expanded(
               child: Text(
-                item['title'] as String,
+                title,
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight:
@@ -384,7 +574,7 @@ class _NotificationPageState extends State<NotificationPage> {
           children: [
             const SizedBox(height: 7),
             Text(
-              item['message'] as String,
+              message,
               style: const TextStyle(
                 fontSize: 12,
                 color: secondaryText,
@@ -395,7 +585,7 @@ class _NotificationPageState extends State<NotificationPage> {
             Row(
               children: [
                 Text(
-                  item['time'] as String,
+                  _formatTime(item['created_at']),
                   style: const TextStyle(
                     fontSize: 11,
                     color: Color(0xFF9BAAA0),
@@ -403,7 +593,7 @@ class _NotificationPageState extends State<NotificationPage> {
                 ),
                 const SizedBox(width: 10),
                 Text(
-                  item['category'] as String,
+                  _notificationCategory(title),
                   style: const TextStyle(
                     fontSize: 10,
                     color: primaryGreen,
@@ -439,6 +629,40 @@ class _NotificationPageState extends State<NotificationPage> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildErrorState() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(25),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        children: [
+          const Icon(
+            Icons.error_outline,
+            size: 45,
+            color: Colors.redAccent,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            _errorMessage ?? 'Terjadi kesalahan.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 12,
+              color: secondaryText,
+            ),
+          ),
+          const SizedBox(height: 12),
+          ElevatedButton(
+            onPressed: _loadNotifications,
+            child: const Text('Coba Lagi'),
+          ),
+        ],
       ),
     );
   }

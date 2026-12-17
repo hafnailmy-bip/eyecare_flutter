@@ -1,4 +1,6 @@
+
 import 'package:material_ui/material_ui.dart';
+import 'services/api_service.dart';
 
 class RegisterPage extends StatefulWidget {
   const RegisterPage({super.key});
@@ -17,6 +19,7 @@ class _RegisterPageState extends State<RegisterPage> {
 
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
+  bool _isLoading = false;
 
   static const Color primaryGreen = Color(0xFF4F8B65);
   static const Color darkText = Color(0xFF263B30);
@@ -32,20 +35,61 @@ class _RegisterPageState extends State<RegisterPage> {
     super.dispose();
   }
 
-  // Memvalidasi formulir pendaftaran.
-  void _register() {
-    if (!_formKey.currentState!.validate()) {
-      return;
-    }
+  // Mengirim data pendaftaran ke Laravel.
+  Future<void> _register() async {
+    if (!_formKey.currentState!.validate()) return;
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Data pendaftaran valid. '
-          'Integrasi Laravel akan dilakukan berikutnya.',
+    setState(() {
+      _isLoading = true;
+    });
+
+    try {
+      final response = await ApiService.post(
+        'register',
+        body: {
+          'name': _nameController.text.trim(),
+          'email': _emailController.text.trim(),
+          'password': _passwordController.text,
+          'password_confirmation':
+              _confirmPasswordController.text,
+        },
+      );
+
+      if (!mounted) return;
+
+      final message = response is Map
+          ? response['message']?.toString() ??
+              'Pendaftaran berhasil.'
+          : 'Pendaftaran berhasil.';
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(message),
+          backgroundColor: primaryGreen,
         ),
-      ),
-    );
+      );
+
+      // Kembali ke halaman Login setelah berhasil.
+      Navigator.pop(context);
+    } catch (e) {
+      if (!mounted) return;
+
+      String errorMessage = e.toString()
+          .replaceFirst('Exception: ', '');
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(errorMessage),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+        });
+      }
+    }
   }
 
   @override
@@ -87,7 +131,6 @@ class _RegisterPageState extends State<RegisterPage> {
     );
   }
 
-  // Tampilan website dengan dua kolom.
   Widget _buildDesktopLayout() {
     return IntrinsicHeight(
       child: Row(
@@ -118,7 +161,6 @@ class _RegisterPageState extends State<RegisterPage> {
     );
   }
 
-  // Tampilan Android dengan ilustrasi di bagian atas.
   Widget _buildMobileLayout() {
     return Column(
       children: [
@@ -140,7 +182,6 @@ class _RegisterPageState extends State<RegisterPage> {
     );
   }
 
-  // Menampilkan ilustrasi checklist Register.
   Widget _buildIllustration() {
     return Image.asset(
       'assets/images/register_illustration.jpeg',
@@ -156,7 +197,6 @@ class _RegisterPageState extends State<RegisterPage> {
     );
   }
 
-  // Membuat seluruh formulir pendaftaran.
   Widget _buildRegisterForm() {
     return Form(
       key: _formKey,
@@ -170,7 +210,6 @@ class _RegisterPageState extends State<RegisterPage> {
             color: primaryGreen,
           ),
           const SizedBox(height: 8),
-
           const Text(
             'EyeCare',
             textAlign: TextAlign.center,
@@ -181,7 +220,6 @@ class _RegisterPageState extends State<RegisterPage> {
             ),
           ),
           const SizedBox(height: 15),
-
           const Text(
             'Buat Akun Baru',
             textAlign: TextAlign.center,
@@ -192,7 +230,6 @@ class _RegisterPageState extends State<RegisterPage> {
             ),
           ),
           const SizedBox(height: 8),
-
           const Text(
             'Daftar untuk mulai menggunakan EyeCare.',
             textAlign: TextAlign.center,
@@ -203,7 +240,7 @@ class _RegisterPageState extends State<RegisterPage> {
           ),
           const SizedBox(height: 25),
 
-          // Input Nama Lengkap.
+          // Nama lengkap.
           TextFormField(
             controller: _nameController,
             textCapitalization: TextCapitalization.words,
@@ -220,7 +257,7 @@ class _RegisterPageState extends State<RegisterPage> {
           ),
           const SizedBox(height: 14),
 
-          // Input Email.
+          // Email.
           TextFormField(
             controller: _emailController,
             keyboardType: TextInputType.emailAddress,
@@ -243,7 +280,7 @@ class _RegisterPageState extends State<RegisterPage> {
           ),
           const SizedBox(height: 14),
 
-          // Input Kata Sandi.
+          // Password.
           TextFormField(
             controller: _passwordController,
             obscureText: _obscurePassword,
@@ -277,7 +314,7 @@ class _RegisterPageState extends State<RegisterPage> {
           ),
           const SizedBox(height: 14),
 
-          // Input Konfirmasi Kata Sandi.
+          // Konfirmasi password.
           TextFormField(
             controller: _confirmPasswordController,
             obscureText: _obscureConfirmPassword,
@@ -312,31 +349,41 @@ class _RegisterPageState extends State<RegisterPage> {
           ),
           const SizedBox(height: 22),
 
-          // Tombol Daftar.
+          // Tombol daftar.
           SizedBox(
             height: 50,
             child: ElevatedButton(
-              onPressed: _register,
+              onPressed: _isLoading ? null : _register,
               style: ElevatedButton.styleFrom(
                 backgroundColor: primaryGreen,
                 foregroundColor: Colors.white,
+                disabledBackgroundColor: Colors.grey,
                 elevation: 0,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(9),
                 ),
               ),
-              child: const Text(
-                'Daftar',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
+              child: _isLoading
+                  ? const SizedBox(
+                      height: 22,
+                      width: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Text(
+                      'Daftar',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
             ),
           ),
           const SizedBox(height: 22),
 
-          // Kembali ke Login.
+          // Kembali ke login.
           Wrap(
             alignment: WrapAlignment.center,
             children: [
@@ -345,9 +392,9 @@ class _RegisterPageState extends State<RegisterPage> {
                 style: TextStyle(fontSize: 13),
               ),
               GestureDetector(
-                onTap: () {
-                  Navigator.pop(context);
-                },
+                onTap: _isLoading
+                    ? null
+                    : () => Navigator.pop(context),
                 child: const Text(
                   'Masuk',
                   style: TextStyle(
@@ -364,7 +411,6 @@ class _RegisterPageState extends State<RegisterPage> {
     );
   }
 
-  // Menyamakan dekorasi semua kolom input.
   InputDecoration _inputDecoration({
     required String hint,
     required IconData icon,

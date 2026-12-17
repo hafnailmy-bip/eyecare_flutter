@@ -1,5 +1,6 @@
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'screens/user/dashboard_page.dart';
 import 'screens/user/screen_time_page.dart';
@@ -19,50 +20,102 @@ class UserDashboard extends StatefulWidget {
 
 class _UserDashboardState extends State<UserDashboard> {
   int selectedMenu = 0;
+  bool isLoggingOut = false;
 
   static const Color primaryGreen = Color(0xFF4F8B65);
   static const Color backgroundGreen = Color(0xFFF4F8F3);
   static const Color darkGreen = Color(0xFF263B30);
 
+  static const FlutterSecureStorage storage = FlutterSecureStorage();
+
   final List<Map<String, dynamic>> menus = [
-    {
-      'title': 'Dashboard',
-      'icon': Icons.dashboard_outlined,
-    },
-    {
-      'title': 'Screen Time',
-      'icon': Icons.timer_outlined,
-    },
-    {
-      'title': 'Riwayat Penggunaan',
-      'icon': Icons.history,
-    },
-    {
-      'title': 'Statistik',
-      'icon': Icons.bar_chart_outlined,
-    },
+    {'title': 'Dashboard', 'icon': Icons.dashboard_outlined},
+    {'title': 'Screen Time', 'icon': Icons.timer_outlined},
+    {'title': 'Riwayat Penggunaan', 'icon': Icons.history},
+    {'title': 'Statistik', 'icon': Icons.bar_chart_outlined},
     {
       'title': 'Smart Eye Reminder',
       'icon': Icons.notifications_active_outlined,
     },
-    {
-      'title': 'Tips Kesehatan Mata',
-      'icon': Icons.lightbulb_outline,
-    },
-    {
-      'title': 'Notifikasi',
-      'icon': Icons.notifications_none,
-    },
-    {
-      'title': 'Profil & Pengaturan',
-      'icon': Icons.person_outline,
-    },
+    {'title': 'Tips Kesehatan Mata', 'icon': Icons.lightbulb_outline},
+    {'title': 'Notifikasi', 'icon': Icons.notifications_none},
+    {'title': 'Profil & Pengaturan', 'icon': Icons.person_outline},
   ];
 
   void changeMenu(int index) {
     setState(() {
       selectedMenu = index;
     });
+  }
+
+  // LOGOUT
+  Future<void> _logout() async {
+    if (isLoggingOut) return;
+
+    setState(() {
+      isLoggingOut = true;
+    });
+
+    try {
+      await storage.delete(key: 'auth_token');
+      await storage.delete(key: 'user_id');
+      await storage.delete(key: 'user_name');
+      await storage.delete(key: 'user_email');
+
+      if (!mounted) return;
+
+      Navigator.of(context, rootNavigator: true)
+          .pushNamedAndRemoveUntil('/', (route) => false);
+    } catch (e) {
+      if (!mounted) return;
+
+      setState(() {
+        isLoggingOut = false;
+      });
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Gagal keluar dari akun: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
+  }
+
+  // KONFIRMASI LOGOUT
+  void _showLogoutDialog() {
+    showDialog<void>(
+      context: context,
+      useRootNavigator: true,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: const Text('Keluar dari EyeCare?'),
+          content: const Text(
+            'Apakah Anda yakin ingin keluar dari akun Anda?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+              },
+              child: const Text('Batal'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: primaryGreen,
+              ),
+              onPressed: isLoggingOut
+                  ? null
+                  : () {
+                      Navigator.of(dialogContext).pop();
+                      _logout();
+                    },
+              child: const Text('Keluar'),
+            ),
+          ],
+        );
+      },
+    );
   }
 
   @override
@@ -92,7 +145,7 @@ class _UserDashboardState extends State<UserDashboard> {
               : Drawer(
                   backgroundColor: Colors.white,
                   child: SafeArea(
-                    child: _buildSidebar(),
+                    child: _buildSidebar(isDesktop: false),
                   ),
                 ),
           body: Row(
@@ -100,7 +153,7 @@ class _UserDashboardState extends State<UserDashboard> {
               if (isDesktop)
                 SizedBox(
                   width: 255,
-                  child: _buildSidebar(),
+                  child: _buildSidebar(isDesktop: true),
                 ),
               Expanded(
                 child: Column(
@@ -179,7 +232,8 @@ class _UserDashboardState extends State<UserDashboard> {
     }
   }
 
-  Widget _buildSidebar() {
+  // SIDEBAR
+  Widget _buildSidebar({required bool isDesktop}) {
     return Container(
       color: Colors.white,
       padding: const EdgeInsets.symmetric(
@@ -242,16 +296,15 @@ class _UserDashboardState extends State<UserDashboard> {
                       style: TextStyle(
                         fontSize: 12,
                         color: active ? primaryGreen : darkGreen,
-                        fontWeight: active
-                            ? FontWeight.bold
-                            : FontWeight.normal,
+                        fontWeight:
+                            active ? FontWeight.bold : FontWeight.normal,
                       ),
                     ),
                     onTap: () {
                       changeMenu(index);
 
-                      if (Scaffold.of(context).isDrawerOpen) {
-                        Navigator.pop(context);
+                      if (!isDesktop) {
+                        Navigator.of(context).pop();
                       }
                     },
                   ),
@@ -260,7 +313,9 @@ class _UserDashboardState extends State<UserDashboard> {
             ),
           ),
           const Divider(),
+          // TOMBOL KELUAR
           ListTile(
+            enabled: !isLoggingOut,
             leading: const Icon(
               Icons.logout,
               color: Colors.red,
@@ -272,19 +327,14 @@ class _UserDashboardState extends State<UserDashboard> {
                 fontWeight: FontWeight.w500,
               ),
             ),
-            onTap: () {
-              if (Scaffold.of(context).isDrawerOpen) {
-                Navigator.pop(context);
-              }
-
-              _showLogoutDialog();
-            },
+            onTap: isLoggingOut ? null : _showLogoutDialog,
           ),
         ],
       ),
     );
   }
 
+  // TOP BAR
   Widget _buildTopBar(bool isDesktop) {
     return Container(
       width: double.infinity,
@@ -336,6 +386,7 @@ class _UserDashboardState extends State<UserDashboard> {
     );
   }
 
+  // KONTEN HALAMAN
   Widget _buildContent() {
     switch (selectedMenu) {
       case 0:
@@ -357,44 +408,5 @@ class _UserDashboardState extends State<UserDashboard> {
       default:
         return const DashboardPage();
     }
-  }
-
-  void _showLogoutDialog() {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: const Text('Keluar dari EyeCare?'),
-          content: const Text(
-            'Apakah Anda yakin ingin keluar dari aplikasi?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.pop(dialogContext);
-              },
-              child: const Text('Batal'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: primaryGreen,
-              ),
-              onPressed: () {
-                Navigator.pop(dialogContext);
-
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Fitur logout akan dihubungkan ke autentikasi.',
-                    ),
-                  ),
-                );
-              },
-              child: const Text('Keluar'),
-            ),
-          ],
-        );
-      },
-    );
   }
 }
